@@ -4,6 +4,10 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import {
+  UniformMovementStatus,
+  UniformMovementType,
+} from '../../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
@@ -86,6 +90,106 @@ export class EmployeesService {
       include: { store: true },
       orderBy: { name: 'asc' },
     });
+  }
+
+  async findUniformsByRegistration(registration: string) {
+    const normalizedRegistration = registration.trim();
+
+    if (!normalizedRegistration) {
+      throw new BadRequestException('Informe a matrícula.');
+    }
+
+    const employee = await this.prisma.employee.findUnique({
+      where: { registration: normalizedRegistration },
+      include: { store: true },
+    });
+
+    if (!employee) {
+      throw new NotFoundException('Funcionário não encontrado.');
+    }
+
+    const deliveries = await this.prisma.uniformStockMovement.findMany({
+      where: {
+        employeeId: employee.id,
+        type: UniformMovementType.DELIVERY,
+        status: UniformMovementStatus.APPROVED,
+      },
+      include: {
+        variant: {
+          include: {
+            product: true,
+            size: true,
+          },
+        },
+        returns: {
+          where: {
+            type: UniformMovementType.RETURN,
+            status: UniformMovementStatus.APPROVED,
+          },
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const uniforms = deliveries.map((delivery) => {
+      const returnedQuantity = delivery.returns.reduce(
+        (total, movement) => total + movement.quantity,
+        0,
+      );
+
+      return {
+        deliveryId: delivery.id,
+        deliveryDate: delivery.createdAt,
+        deliveryReason: delivery.deliveryReason,
+        condition: delivery.condition,
+        product: {
+          id: delivery.variant.product.id,
+          code: delivery.variant.product.code,
+          name: delivery.variant.product.name,
+          description: delivery.variant.product.description,
+        },
+        variantId: delivery.variantId,
+        size: delivery.variant.size.name,
+        deliveredQuantity: delivery.quantity,
+        returnedQuantity,
+        pendingQuantity: delivery.quantity - returnedQuantity,
+        returns: delivery.returns.map((movement) => ({
+          id: movement.id,
+          date: movement.createdAt,
+          quantity: movement.quantity,
+          condition: movement.returnCondition,
+          notes: movement.notes,
+        })),
+      };
+    });
+
+    return {
+      employee: {
+        id: employee.id,
+        registration: employee.registration,
+        name: employee.name,
+        active: employee.active,
+        dismissalDate: employee.dismissalDate,
+        store: employee.store,
+      },
+      summary: {
+        totalDeliveries: uniforms.length,
+        totalDelivered: uniforms.reduce(
+          (total, item) => total + item.deliveredQuantity,
+          0,
+        ),
+        totalReturned: uniforms.reduce(
+          (total, item) => total + item.returnedQuantity,
+          0,
+        ),
+        totalPending: uniforms.reduce(
+          (total, item) => total + item.pendingQuantity,
+          0,
+        ),
+      },
+      uniforms,
+    };
   }
 
   async findOne(id: string) {
@@ -212,4 +316,131 @@ export class EmployeesService {
       include: { store: true },
     });
   }
+
+  async findUniformPendencies(filters: {
+    storeId?: string;
+    active?: boolean;
+  }) {
+    const storeId = filters.storeId?.trim();
+
+    if (filters.storeId !== undefined && !storeId) {
+      throw new BadRequestException('Informe um storeId valido.');
+    }
+
+    if (
+      storeId &&
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        storeId,
+      )
+    ) {
+      throw new BadRequestException('O storeId deve ser um UUID valido.');
+    }
+
+    const deliveries = await this.prisma.uniformStockMovement.findMany({
+      where: {
+        type: UniformMovementType.DELIVERY,
+        status: UniformMovementStatus.APPROVED,
+        employee: {
+          is: {
+            ...(storeId ? { storeId } : {}),
+            ...(filters.active !== undefined
+              ? { active: filters.active }
+              : {}),
+          },
+        },
+      },
+      include: {
+        employee: {
+          include: {
+            store: true,
+          },
+        },
+        variant: {
+          include: {
+            product: true,
+            size: true,
+          },
+        },
+        returns: {
+          where: {
+            type: UniformMovementType.RETURN,
+            status: UniformMovementStatus.APPROVED,
+          },
+          select: {
+            quantity: true,
+          },
+        },
+      },
+      orderBy: {
+        createdAt: 'desc',
+      },
+    });
+
+    const pendencies = deliveries.flatMap((delivery) => {
+      if (!delivery.employee) {
+        return [];
+      }
+
+      const returnedQuantity = delivery.returns.reduce(
+        (total, movement) => total + movement.quantity,
+        0,
+      );
+
+      const pendingQuantity = delivery.quantity - returnedQuantity;
+
+      if (pendingQuantity <= 0) {
+        return [];
+      }
+
+      return [
+        {
+          employeeId: delivery.employee.id,
+          registration: delivery.employee.registration,
+          employeeName: delivery.employee.name,
+          active: delivery.employee.active,
+          dismissalDate: delivery.employee.dismissalDate,
+          store: {
+            id: delivery.employee.store.id,
+            number: delivery.employee.store.number,
+            name: delivery.employee.store.name,
+          },
+          deliveryId: delivery.id,
+          deliveryDate: delivery.createdAt,
+          deliveryReason: delivery.deliveryReason,
+          condition: delivery.condition,
+          variantId: delivery.variantId,
+          product: {
+            code: delivery.variant.product.code,
+            name: delivery.variant.product.name,
+            description: delivery.variant.product.description,
+          },
+          size: delivery.variant.size.name,
+          deliveredQuantity: delivery.quantity,
+          returnedQuantity,
+          pendingQuantity,
+        },
+      ];
+    });
+
+    const employeeIds = new Set(
+      pendencies.map((item) => item.employeeId),
+    );
+
+    return {
+      filters: {
+        storeId: storeId ?? null,
+        active: filters.active ?? null,
+      },
+      summary: {
+        totalEmployees: employeeIds.size,
+        totalDeliveries: pendencies.length,
+        totalPending: pendencies.reduce(
+          (total, item) => total + item.pendingQuantity,
+          0,
+        ),
+      },
+      pendencies,
+    };
+  }
+
 }

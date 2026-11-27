@@ -60,3 +60,27 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 backups/
 *.dump
 *.backup
+
+# Arquivos auxiliares e backups locais
+*.bak
+*.bak-*
+*.backup-*
+*.backup.*
+*.backup.txt
+*.backup.prisma
+*.pdf
+*.xlsx
+revisao-*.txt
+/.agents/
+/.claude/
+/.windsurf/
+*.backup_*
+*.backup_*
+
+# Scripts locais de criacao de usuarios
+/scripts/create-admin.cjs
+/scripts/create-admin.ts
+/scripts/create-rh.ts
+
+# Configuracoes locais de ferramentas
+/skills-lock.json
