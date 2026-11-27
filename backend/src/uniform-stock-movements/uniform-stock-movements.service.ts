@@ -1,9 +1,12 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+
+import { UserRole } from '../../generated/prisma/enums';
 
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -536,12 +539,23 @@ export class UniformStockMovementsService {
     return movement;
   }
 
-  async update(id: string, dto: UpdateUniformStockMovementDto) {
+  async update(
+    id: string,
+    dto: UpdateUniformStockMovementDto,
+    userId: string,
+    userRole: UserRole,
+  ) {
     const movement = await this.findOne(id);
 
     if (movement.status !== UniformMovementStatus.PENDING) {
       throw new BadRequestException(
         'Somente movimentações pendentes podem ser editadas.',
+      );
+    }
+
+    if (userRole !== UserRole.ADMIN && movement.requestedBy !== userId) {
+      throw new ForbiddenException(
+        'Você só pode editar solicitações pendentes feitas por você.',
       );
     }
 
@@ -559,6 +573,7 @@ export class UniformStockMovementsService {
       where: {
         id,
         status: UniformMovementStatus.PENDING,
+        ...(userRole === UserRole.ADMIN ? {} : { requestedBy: userId }),
       },
       data: {
         notes: dto.notes?.trim(),

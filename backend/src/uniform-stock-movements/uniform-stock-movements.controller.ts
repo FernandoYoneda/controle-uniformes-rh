@@ -149,11 +149,18 @@ export class UniformStockMovementsController {
   }
 
   @Patch(':id')
+  @Roles(UserRole.ADMIN, UserRole.RH)
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateUniformStockMovementDto,
+    @Req() request: AuthenticatedRequest,
   ) {
-    return this.uniformStockMovementsService.update(id, dto);
+    return this.uniformStockMovementsService.update(
+      id,
+      dto,
+      request.user.id,
+      request.user.role,
+    );
   }
 
   @Delete(':id')
