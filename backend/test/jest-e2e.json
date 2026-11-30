@@ -1,12 +1,30 @@
 {
-  "moduleFileExtensions": ["js", "json", "ts"],
-  "rootDir": ".",
-  "testEnvironment": "node",
-  "testRegex": ".e2e-spec.ts$",
-  "transform": {
-    "^.+\\.(t|j)s$": "ts-jest"
-  },
-  "moduleNameMapper": {
-    "^(\\.{1,2}/.*)\\.js$": "$1"
-  }
+    "moduleFileExtensions":  [
+                                 "js",
+                                 "json",
+                                 "ts"
+                             ],
+    "rootDir":  ".",
+    "testEnvironment":  "node",
+    "testRegex":  ".e2e-spec.ts$",
+    "transform":  {
+                      "^.+\\.(t|j)s$":  [
+                                            "ts-jest",
+                                            {
+                                                "tsconfig":  {
+                                                                 "module":  "CommonJS",
+                                                                 "moduleResolution":  "Node",
+                                                                 "esModuleInterop":  true,
+                                                                 "resolvePackageJsonExports":  false,
+                                                                 "allowJs":  true
+                                                             }
+                                            }
+                                        ]
+                  },
+    "transformIgnorePatterns":  [
+                                    "node_modules.(?!@nestjs.mapped-types.)"
+                                ],
+    "moduleNameMapper":  {
+                             "^(\\.{1,2}/.*)\\.js$":  "$1"
+                         }
 }
