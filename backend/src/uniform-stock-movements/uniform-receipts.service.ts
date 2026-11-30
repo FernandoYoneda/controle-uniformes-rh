@@ -328,8 +328,8 @@ export class UniformReceiptsService {
 
       text('Nome', employee.name);
       text('Matrícula', employee.registration);
-      text('Loja', employee.store?.name ?? 'Não informada');
-      text('Número da loja', employee.store?.number ?? 'Não informado');
+      text('Loja', movement.storeNameAtMovement ?? 'Não informada');
+      text('Número da loja', movement.storeNumberAtMovement ?? 'Não informado');
 
       document.moveDown(1);
 
