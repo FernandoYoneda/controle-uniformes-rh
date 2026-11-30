@@ -1,4 +1,4 @@
-import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
+﻿import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 
@@ -54,11 +54,13 @@ describe('JwtAuthGuard - seguranca JWT', () => {
     delete requestMock.user;
 
     reflectorMock.getAllAndOverride.mockReturnValue(false);
+
     jwtMock.verifyAsync.mockResolvedValue({
       sub: user.id,
       email: user.email,
       role: user.role,
     });
+
     authMock.validateUser.mockResolvedValue(user);
 
     guard = new JwtAuthGuard(
@@ -105,6 +107,7 @@ describe('JwtAuthGuard - seguranca JWT', () => {
 
   it('bloqueia token sem identificador do usuario', async () => {
     requestMock.headers.authorization = 'Bearer token-simulado';
+
     jwtMock.verifyAsync.mockResolvedValue({
       email: user.email,
       role: user.role,
@@ -119,6 +122,7 @@ describe('JwtAuthGuard - seguranca JWT', () => {
 
   it('bloqueia usuario desativado', async () => {
     requestMock.headers.authorization = 'Bearer token-simulado';
+
     authMock.validateUser.mockRejectedValue(
       new UnauthorizedException('Usuario inativo'),
     );
@@ -136,5 +140,31 @@ describe('JwtAuthGuard - seguranca JWT', () => {
     expect(jwtMock.verifyAsync).toHaveBeenCalledWith('token-valido');
     expect(authMock.validateUser).toHaveBeenCalledWith(user.id);
     expect(requestMock.user).toEqual(user);
+  });
+
+  it('bloqueia o mesmo token apos desativacao do usuario', async () => {
+    requestMock.headers.authorization = 'Bearer token-valido';
+
+    await expect(guard.canActivate(contextMock)).resolves.toBe(true);
+
+    expect(requestMock.user).toEqual(user);
+
+    // Simula uma nova requisicao com o mesmo JWT.
+    delete requestMock.user;
+
+    // A conta foi desativada entre as duas requisicoes.
+    authMock.validateUser.mockRejectedValue(
+      new UnauthorizedException('Usuario inativo'),
+    );
+
+    await expect(
+      guard.canActivate(contextMock),
+    ).rejects.toThrow(UnauthorizedException);
+
+    expect(jwtMock.verifyAsync).toHaveBeenCalledTimes(2);
+    expect(jwtMock.verifyAsync).toHaveBeenNthCalledWith(1, 'token-valido');
+    expect(jwtMock.verifyAsync).toHaveBeenNthCalledWith(2, 'token-valido');
+    expect(authMock.validateUser).toHaveBeenCalledTimes(2);
+    expect(requestMock.user).toBeUndefined();
   });
 });
