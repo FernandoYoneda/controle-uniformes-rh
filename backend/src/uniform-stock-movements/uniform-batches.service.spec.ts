@@ -1,8 +1,9 @@
 import 'reflect-metadata';
 
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 
 import {
+  Prisma,
   UniformCondition,
   UniformMovementStatus,
   UniformMovementType,
@@ -242,5 +243,20 @@ describe('UniformBatchesService - seguranca do estoque', () => {
         }),
       }),
     );
+  });
+  it('retorna conflito quando o Prisma informa P2034', async () => {
+    const erro = new Prisma.PrismaClientKnownRequestError(
+      'Conflito de transacao simulado',
+      {
+        code: 'P2034',
+        clientVersion: '7.10.1',
+      },
+    );
+
+    prismaMock.$transaction.mockRejectedValue(erro);
+
+    await expect(
+      service.create(deliveryDto(), 'usuario-rh'),
+    ).rejects.toThrow(ConflictException);
   });
 });
