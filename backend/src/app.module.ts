@@ -11,9 +11,10 @@ import { UniformStockMovementsModule } from './uniform-stock-movements/uniform-s
 import { AuthModule } from './auth/auth.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { ReportsModule } from './reports/reports.module';
+import { UsersModule } from './users/users.module';
 
 @Module({
-  imports: [PrismaModule, StoresModule, EmployeesModule, UniformProductsModule, UniformSizesModule, UniformVariantsModule, UniformStockMovementsModule, AuthModule, DashboardModule, ReportsModule],
+  imports: [PrismaModule, StoresModule, EmployeesModule, UniformProductsModule, UniformSizesModule, UniformVariantsModule, UniformStockMovementsModule, AuthModule, DashboardModule, ReportsModule, UsersModule],
   controllers: [AppController],
   providers: [AppService],
 })

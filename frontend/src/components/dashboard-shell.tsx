@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import SettingsView from "@/components/settings-view";
 import ProductsView from "@/components/products-view";
 import StockView from "@/components/stock-view";
 import EmployeesView from "@/components/employees-view";
@@ -419,7 +420,7 @@ export default function DashboardShell({
             <div>
               <div className="eyebrow"><span /> PLATAFORMA DE GESTÃO</div>
               <h1>{active}</h1>
-              <p>{active === "Dashboard" ? "Visão geral do estoque, movimentações e indicadores financeiros." : active === "Relatórios" ? "Exporte planilhas Excel com os filtros compatíveis com cada relatório." : active === "Produtos" ? "Cadastro e gestão de produtos, numerações e variantes de uniformes." : active === "Estoque" ? "Saldos por numeração, compras pendentes e custo médio atualizado." : active === "Colaboradores" ? "Cadastro de funcionários, matrículas, lojas, admissões e desligamentos." : active === "Lojas" ? "Cadastro de lojas e importação de unidades por Excel." : active === "Entregas" ? "Entregas de uniformes, controle por matrícula e comprovantes PDF." : active === "Devoluções" ? "Devoluções parciais, reaproveitamento e descarte com rastreabilidade." : "Interface em construção com a identidade visual do Grupo CASABELLA."}</p>
+              <p>{active === "Dashboard" ? "Visão geral do estoque, movimentações e indicadores financeiros." : active === "Relatórios" ? "Exporte planilhas Excel com os filtros compatíveis com cada relatório." : active === "Produtos" ? "Cadastro e gestão de produtos, numerações e variantes de uniformes." : active === "Estoque" ? "Saldos por numeração, compras pendentes e custo médio atualizado." : active === "Colaboradores" ? "Cadastro de funcionários, matrículas, lojas, admissões e desligamentos." : active === "Lojas" ? "Cadastro de lojas e importação de unidades por Excel." : active === "Entregas" ? "Entregas de uniformes, controle por matrícula e comprovantes PDF." : active === "Devoluções" ? "Devoluções parciais, reaproveitamento e descarte com rastreabilidade." : "Gerencie usuários, perfis de acesso, senhas e permissões do sistema."}</p>
             </div>
             <span className="preview-pill"><AppIcon name="check" size={15} /> Dados reais · API autenticada</span>
           </div>
@@ -626,22 +627,13 @@ export default function DashboardShell({
             </div>
           )}
 
+          {active === "Configurações" && <SettingsView isAdmin={user.role === "ADMIN"} />}
           {active === "Produtos" && <ProductsView isAdmin={user.role === "ADMIN"} onChanged={() => { void applyFilters(appliedFilters); }} />}
           {active === "Estoque" && <StockView isAdmin={user.role === "ADMIN"} onChanged={() => { void applyFilters(appliedFilters); }} />}
           {active === "Colaboradores" && <EmployeesView />}
           {active === "Lojas" && <StoresView isAdmin={user.role === "ADMIN"} />}
           {active === "Entregas" && <UniformWorkflowView mode="delivery" onChanged={() => { void applyFilters(appliedFilters); }} />}
           {active === "Devoluções" && <UniformWorkflowView mode="return" onChanged={() => { void applyFilters(appliedFilters); }} />}
-
-          {active !== "Dashboard" && active !== "Relatórios" && active !== "Produtos" && active !== "Estoque" && active !== "Colaboradores" && active !== "Lojas" && active !== "Entregas" && active !== "Devoluções" && (
-            <section className="panel coming-soon">
-              <span className="coming-icon"><AppIcon name={navigation.find((item) => item.label === active)?.icon ?? "package"} size={33} /></span>
-              <div className="eyebrow"><span /> IDENTIDADE VISUAL IMPLEMENTADA</div>
-              <h2>Módulo de {active.toLocaleLowerCase("pt-BR")}</h2>
-              <p>Esta área está preparada na navegação. As operações serão conectadas aos endpoints existentes do backend em uma próxima etapa, com as permissões ADMIN e RH.</p>
-              <button type="button" className="small-outline-button" onClick={() => navigate("Dashboard")}><AppIcon name="arrow" size={17} /> Voltar ao dashboard</button>
-            </section>
-          )}
 
           <footer className="page-footer"><span>Grupo CASABELLA Fragrâncias · Controle de Uniformes RH</span><span>Sessão autenticada • Indicadores reais da API NestJS • Consultas sem cache</span></footer>
         </main>
