@@ -10,6 +10,7 @@ import {
 } from '@/lib/catalog-types';
 
 type Props = { isAdmin: boolean; onChanged: () => void };
+type StockConditionFilter = 'ALL' | 'NEW' | 'USED' | 'EMPTY';
 
 const dateTime = new Intl.DateTimeFormat('pt-BR', {
   dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo',
@@ -26,6 +27,7 @@ export default function StockView({ isAdmin, onChanged }: Props) {
   const [query, setQuery] = useState('');
   const [selectedProduct, setSelectedProduct] = useState('');
   const [selectedSize, setSelectedSize] = useState('');
+  const [conditionFilter, setConditionFilter] = useState<StockConditionFilter>('ALL');
   const [includeInactive, setIncludeInactive] = useState(false);
   const [variantId, setVariantId] = useState('');
   const [quantity, setQuantity] = useState('1');
@@ -93,10 +95,14 @@ export default function StockView({ isAdmin, onChanged }: Props) {
       (includeInactive || (variant.active && variant.product.active && variant.size.active)) &&
       (!selectedProduct || variant.product.id === selectedProduct) &&
       (!selectedSize || variant.size.name === selectedSize) &&
+      (conditionFilter === 'ALL' ||
+        (conditionFilter === 'NEW' && variant.stockNew > 0) ||
+        (conditionFilter === 'USED' && variant.stockUsed > 0) ||
+        (conditionFilter === 'EMPTY' && variant.stockNew + variant.stockUsed === 0)) &&
       [variant.product.code, variant.product.name, variant.size.name]
         .join(' ').toLocaleLowerCase('pt-BR').includes(term),
     );
-  }, [variants, includeInactive, selectedProduct, selectedSize, query]);
+  }, [variants, includeInactive, selectedProduct, selectedSize, conditionFilter, query]);
 
   const totalNew = filtered.reduce((sum, row) => sum + row.stockNew, 0);
   const totalUsed = filtered.reduce((sum, row) => sum + row.stockUsed, 0);
@@ -196,6 +202,14 @@ export default function StockView({ isAdmin, onChanged }: Props) {
           <label className="catalog-search"><AppIcon name="search" size={17}/><input aria-label="Buscar em estoque" placeholder="Buscar código, produto ou tamanho" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
           <label className="catalog-select-label">Produto<select aria-label="Filtrar estoque por produto" value={selectedProduct} onChange={(event) => { setSelectedProduct(event.target.value); setSelectedSize(''); }}><option value="">Todos os produtos</option>{products.map((product) => <option key={product.id} value={product.id}>{product.code} · {product.name}</option>)}</select></label>
           <label className="catalog-select-label">Tamanho/Numeração<select aria-label="Filtrar estoque por tamanho" value={availableSizes.includes(selectedSize) ? selectedSize : ''} onChange={(event) => setSelectedSize(event.target.value)}><option value="">Todos os tamanhos</option>{availableSizes.map((size) => <option key={size} value={size}>{size}</option>)}</select></label>
+          <label className="catalog-select-label">Condição do estoque
+            <select aria-label="Filtrar estoque por condição" value={conditionFilter} onChange={(event) => setConditionFilter(event.target.value as StockConditionFilter)}>
+              <option value="ALL">Todos</option>
+              <option value="NEW">Novos disponíveis</option>
+              <option value="USED">Usados disponíveis</option>
+              <option value="EMPTY">Sem estoque disponível</option>
+            </select>
+          </label>
           <label className="catalog-checkbox"><input type="checkbox" checked={includeInactive} onChange={(event) => setIncludeInactive(event.target.checked)}/> Incluir inativos</label>
         </div>
         <div className="table-scroller">
@@ -216,7 +230,7 @@ export default function StockView({ isAdmin, onChanged }: Props) {
             {filtered.length > 0 && <tfoot><tr><td colSpan={3}><strong>TOTAL FILTRADO</strong></td><td>{units.format(totalNew)}</td><td>{units.format(totalUsed)}</td><td>{units.format(totalDiscarded)}</td><td><strong>{units.format(totalNew + totalUsed)}</strong></td><td>—</td><td><strong>{money.format(totalValue)}</strong></td></tr></tfoot>}
           </table>
         </div>
-        <p className="catalog-note">Os totais acima refletem os filtros desta tela. O custo médio ponderado é calculado pelo NestJS após aprovação de compras. Estoque de produto/tamanho inativo é mostrado somente quando solicitado.</p>
+        <p className="catalog-note">Os totais acima refletem os filtros desta tela, inclusive a condição do estoque. O custo médio ponderado é calculado pelo NestJS após aprovação de compras. Estoque de produto/tamanho inativo é mostrado somente quando solicitado.</p>
       </section>
 
       <div className="catalog-forms-grid">
