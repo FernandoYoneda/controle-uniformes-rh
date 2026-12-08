@@ -156,6 +156,10 @@ model UniformStockMovement {
   serviceBatchId String?
   serviceBatch   UniformServiceBatch? @relation(fields: [serviceBatchId], references: [id])
 
+  // Agrupamento opcional: movimentacoes individuais antigas permanecem sem lote.
+  purchaseBatchId String?
+  purchaseBatch   UniformPurchaseBatch? @relation(fields: [purchaseBatchId], references: [id])
+
   sourceDeliveryId String?
   sourceDelivery UniformStockMovement? @relation("DeliveryReturns", fields: [sourceDeliveryId], references: [id])
   returns UniformStockMovement[] @relation("DeliveryReturns")
@@ -181,11 +185,12 @@ model UniformStockMovement {
   @@index([status])
   @@index([sourceDeliveryId])
   @@index([serviceBatchId])
+  @@index([purchaseBatchId])
   @@map("uniform_stock_movements")
 }
 
-// Atendimento do RH. Cada registro representa uma única confirmação e um PDF.
-// As movimentações mantêm os próprios IDs, custos e vínculos com entregas.
+// Atendimento do RH. Cada registro representa uma unica confirmacao e um PDF.
+// As movimentacoes mantem os proprios IDs, custos e vinculos com entregas.
 model UniformServiceBatch {
   id             String   @id @default(uuid())
   type           String   @db.VarChar(10)
@@ -200,6 +205,25 @@ model UniformServiceBatch {
 
   @@index([employeeId, createdAt])
   @@map("uniform_service_batches")
+}
+
+// Uma solicitacao de compra pode conter varios produtos e tamanhos.
+// A aprovacao/rejeicao conjunta sera implementada no servico transacional.
+model UniformPurchaseBatch {
+  id         String                @id @default(uuid())
+  status     UniformMovementStatus @default(PENDING)
+  requestedBy String
+  approvedBy String?
+  approvedAt DateTime?
+  rejectedAt DateTime?
+  notes      String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  movements UniformStockMovement[]
+
+  @@index([status, createdAt])
+  @@map("uniform_purchase_batches")
 }
 
 enum UserRole {

@@ -547,6 +547,12 @@ export class UniformStockMovementsService {
   ) {
     const movement = await this.findOne(id);
 
+    if (movement.purchaseBatchId !== null) {
+      throw new BadRequestException(
+        'Este item pertence a uma compra múltipla e não pode ser editado individualmente.',
+      );
+    }
+
     if (movement.status !== UniformMovementStatus.PENDING) {
       throw new BadRequestException(
         'Somente movimentações pendentes podem ser editadas.',
@@ -573,6 +579,7 @@ export class UniformStockMovementsService {
       where: {
         id,
         status: UniformMovementStatus.PENDING,
+        purchaseBatchId: null,
         ...(userRole === UserRole.ADMIN ? {} : { requestedBy: userId }),
       },
       data: {
@@ -599,6 +606,7 @@ export class UniformStockMovementsService {
             where: {
               id,
               status: UniformMovementStatus.PENDING,
+              purchaseBatchId: null,
             },
             data: {
               status: UniformMovementStatus.APPROVED,
@@ -614,6 +622,12 @@ export class UniformStockMovementsService {
 
             if (!existing) {
               throw new NotFoundException('Movimentação não encontrada.');
+            }
+
+            if (existing.purchaseBatchId !== null) {
+              throw new BadRequestException(
+                'Este item pertence a uma compra múltipla. Aprove ou rejeite a solicitação completa.',
+              );
             }
 
             throw new BadRequestException(
@@ -859,6 +873,7 @@ export class UniformStockMovementsService {
         where: {
           id,
           status: UniformMovementStatus.PENDING,
+          purchaseBatchId: null,
         },
         data: {
           status: UniformMovementStatus.REJECTED,
@@ -874,6 +889,12 @@ export class UniformStockMovementsService {
 
         if (!existing) {
           throw new NotFoundException('Movimentação não encontrada.');
+        }
+
+        if (existing.purchaseBatchId !== null) {
+          throw new BadRequestException(
+            'Este item pertence a uma compra múltipla. Aprove ou rejeite a solicitação completa.',
+          );
         }
 
         throw new BadRequestException(

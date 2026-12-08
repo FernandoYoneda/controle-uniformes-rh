@@ -28,6 +28,7 @@ describe('UniformStockMovementsService - permissoes de edicao', () => {
     requestedBy: 'usuario-admin',
     status: UniformMovementStatus.PENDING,
     type: UniformMovementType.PURCHASE,
+    purchaseBatchId: null,
     notes: 'Observacao original',
   };
 
@@ -38,7 +39,10 @@ describe('UniformStockMovementsService - permissoes de edicao', () => {
       prismaMock as unknown as PrismaService,
     );
 
-    prismaMock.uniformStockMovement.findUnique.mockResolvedValue(movement);
+    prismaMock.uniformStockMovement.findUnique.mockResolvedValue({
+      ...movement,
+    });
+
     prismaMock.uniformStockMovement.updateMany.mockResolvedValue({
       count: 1,
     });
@@ -54,10 +58,10 @@ describe('UniformStockMovementsService - permissoes de edicao', () => {
 
     expect(prismaMock.uniformStockMovement.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: {
+        where: expect.objectContaining({
           id: movement.id,
           status: UniformMovementStatus.PENDING,
-        },
+        }),
       }),
     );
   });
@@ -72,11 +76,11 @@ describe('UniformStockMovementsService - permissoes de edicao', () => {
 
     expect(prismaMock.uniformStockMovement.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: {
+        where: expect.objectContaining({
           id: movement.id,
           status: UniformMovementStatus.PENDING,
           requestedBy: 'usuario-admin',
-        },
+        }),
       }),
     );
   });
@@ -128,5 +132,49 @@ describe('UniformStockMovementsService - permissoes de edicao', () => {
         UserRole.RH,
       ),
     ).rejects.toThrow(ConflictException);
+  });
+
+  it.each([UserRole.ADMIN, UserRole.RH])(
+    'bloqueia edicao individual de compra multipla para %s',
+    async (role) => {
+      prismaMock.uniformStockMovement.findUnique.mockResolvedValue({
+        ...movement,
+        purchaseBatchId: 'lote-de-compra-1',
+      });
+
+      await expect(
+        service.update(
+          movement.id,
+          { notes: 'Alteracao indevida no lote' },
+          'usuario-admin',
+          role,
+        ),
+      ).rejects.toThrow(
+        'Este item pertence a uma compra múltipla e não pode ser editado individualmente.',
+      );
+
+      expect(
+        prismaMock.uniformStockMovement.updateMany,
+      ).not.toHaveBeenCalled();
+    },
+  );
+
+  it('exige que a edicao individual filtre itens fora de lotes', async () => {
+    await service.update(
+      movement.id,
+      { notes: 'Alteracao permitida' },
+      'usuario-admin',
+      UserRole.RH,
+    );
+
+    expect(prismaMock.uniformStockMovement.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: movement.id,
+          purchaseBatchId: null,
+          status: UniformMovementStatus.PENDING,
+        }),
+      }),
+    );
   });
 });

@@ -1,4 +1,4 @@
-﻿import {
+import {
   Body,
   Controller,
   Delete,
@@ -19,7 +19,9 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { UniformStockMovementsService } from './uniform-stock-movements.service';
 import { UniformReceiptsService } from './uniform-receipts.service';
 import { UniformBatchesService } from './uniform-batches.service';
+import { UniformPurchaseBatchesService } from './uniform-purchase-batches.service';
 import { CreateUniformBatchDto } from './dto/create-uniform-batch.dto';
+import { CreateUniformPurchaseBatchDto } from './dto/create-uniform-purchase-batch.dto';
 import { CreateUniformStockMovementDto } from './dto/create-uniform-stock-movement.dto';
 import { UpdateUniformStockMovementDto } from './dto/update-uniform-stock-movement.dto';
 
@@ -36,6 +38,7 @@ export class UniformStockMovementsController {
     private readonly uniformStockMovementsService: UniformStockMovementsService,
     private readonly uniformReceiptsService: UniformReceiptsService,
     private readonly uniformBatchesService: UniformBatchesService,
+    private readonly uniformPurchaseBatchesService: UniformPurchaseBatchesService,
   ) {}
 
   @Post()
@@ -49,6 +52,42 @@ export class UniformStockMovementsController {
   @Get()
   findAll() {
     return this.uniformStockMovementsService.findAll();
+  }
+
+  @Post('purchase-batches')
+  createPurchaseBatch(
+    @Body() dto: CreateUniformPurchaseBatchDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.uniformPurchaseBatchesService.create(dto, request.user.id);
+  }
+
+  @Get('purchase-batches')
+  findPurchaseBatches() {
+    return this.uniformPurchaseBatchesService.findAll();
+  }
+
+  @Get('purchase-batches/:id')
+  findPurchaseBatch(@Param('id', ParseUUIDPipe) id: string) {
+    return this.uniformPurchaseBatchesService.findOne(id);
+  }
+
+  @Patch('purchase-batches/:id/approve')
+  @Roles(UserRole.ADMIN)
+  approvePurchaseBatch(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.uniformPurchaseBatchesService.approve(id, request.user.id);
+  }
+
+  @Patch('purchase-batches/:id/reject')
+  @Roles(UserRole.ADMIN)
+  rejectPurchaseBatch(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.uniformPurchaseBatchesService.reject(id, request.user.id);
   }
 
   @Post('batches')
