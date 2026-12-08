@@ -11,6 +11,34 @@ import {
 
 type Props = { isAdmin: boolean; onChanged: () => void };
 type StockConditionFilter = 'ALL' | 'NEW' | 'USED' | 'EMPTY';
+type PurchaseMovement = StockMovement & { purchaseBatchId?: string | null };
+type PurchaseBatchItem = {
+  id: string;
+  variantId: string;
+  quantity: number;
+  unitCost: string | number;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  product: { code: string; name: string };
+  size: { name: string };
+};
+type PurchaseBatch = {
+  id: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  notes: string | null;
+  createdAt: string;
+  movements: PurchaseBatchItem[];
+};
+type DraftItem = { variantId: string; quantity: string; unitCost: string };
+const emptyDraft = (): DraftItem => ({ variantId: '', quantity: '1', unitCost: '' });
+function parseCost(value: string): number | null {
+  const trimmed = value.trim();
+  if (!/^\d{1,9}([.,]\d{1,2})?$/.test(trimmed)) return null;
+  const result = Number(trimmed.replace(',', '.'));
+  return Number.isFinite(result) && result >= 0 && result <= 100000000 ? result : null;
+}
+function purchaseBatchTotal(batch: PurchaseBatch): number {
+  return batch.movements.reduce((sum, item) => sum + item.quantity * Number(item.unitCost), 0);
+}
 
 const dateTime = new Intl.DateTimeFormat('pt-BR', {
   dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo',
@@ -19,7 +47,7 @@ const dateTime = new Intl.DateTimeFormat('pt-BR', {
 export default function StockView({ isAdmin, onChanged }: Props) {
   const { askConfirmation, confirmationDialog } = useConfirmation();
   const [variants, setVariants] = useState<StockVariant[]>([]);
-  const [movements, setMovements] = useState<StockMovement[]>([]);
+  const [movements, setMovements] = useState<PurchaseMovement[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -33,31 +61,37 @@ export default function StockView({ isAdmin, onChanged }: Props) {
   const [quantity, setQuantity] = useState('1');
   const [unitCost, setUnitCost] = useState('');
   const [notes, setNotes] = useState('');
+  const [purchaseBatches, setPurchaseBatches] = useState<PurchaseBatch[]>([]);
+  const [draftItems, setDraftItems] = useState<DraftItem[]>([emptyDraft()]);
+  const [batchNotes, setBatchNotes] = useState('');
 
   const refresh = useCallback(async () => {
-    const [foundVariants, foundMovements] = await Promise.all([
+    const [foundVariants, foundMovements, foundBatches] = await Promise.all([
       catalogFetch<StockVariant[]>('variants'),
-      catalogFetch<StockMovement[]>('movements'),
+      catalogFetch<PurchaseMovement[]>('movements'),
+      catalogFetch<PurchaseBatch[]>('purchase-batches'),
     ]);
-    if (!Array.isArray(foundVariants) || !Array.isArray(foundMovements)) {
+    if (!Array.isArray(foundVariants) || !Array.isArray(foundMovements) || !Array.isArray(foundBatches)) {
       throw new Error('O servidor retornou uma lista inesperada.');
     }
     setVariants(foundVariants);
     setMovements(foundMovements);
+    setPurchaseBatches(foundBatches);
   }, []);
 
   useEffect(() => {
     let mounted = true;
     async function initialLoad() {
       try {
-        const [foundVariants, foundMovements] = await Promise.all([
-          catalogFetch<StockVariant[]>('variants'), catalogFetch<StockMovement[]>('movements'),
+        const [foundVariants, foundMovements, foundBatches] = await Promise.all([
+          catalogFetch<StockVariant[]>('variants'), catalogFetch<PurchaseMovement[]>('movements'),
+      catalogFetch<PurchaseBatch[]>('purchase-batches'),
         ]);
         if (!mounted) return;
-        if (!Array.isArray(foundVariants) || !Array.isArray(foundMovements)) {
+        if (!Array.isArray(foundVariants) || !Array.isArray(foundMovements) || !Array.isArray(foundBatches)) {
           throw new Error('O servidor retornou uma lista inesperada.');
         }
-        setVariants(foundVariants); setMovements(foundMovements);
+        setVariants(foundVariants); setMovements(foundMovements); setPurchaseBatches(foundBatches);
       } catch (cause) {
         if (mounted) setError(cause instanceof Error ? cause.message : 'Falha ao carregar o estoque.');
       } finally { if (mounted) setLoading(false); }
@@ -110,11 +144,98 @@ export default function StockView({ isAdmin, onChanged }: Props) {
   const totalValue = filtered.reduce((sum, row) =>
     sum + (row.stockNew + row.stockUsed) * Number(row.averageCost), 0);
   const pendingPurchases = useMemo(() => movements.filter((entry) =>
-    entry.type === 'PURCHASE' && entry.status === 'PENDING',
+    entry.type === 'PURCHASE' && entry.status === 'PENDING' && !entry.purchaseBatchId,
   ), [movements]);
   const recentPurchases = useMemo(() => movements.filter((entry) =>
-    entry.type === 'PURCHASE',
+    entry.type === 'PURCHASE' && !entry.purchaseBatchId,
   ).slice(0, 15), [movements]);
+
+  const pendingBatches = useMemo(() => purchaseBatches.filter((batch) => batch.status === 'PENDING'), [purchaseBatches]);
+  const draftTotal = draftItems.reduce((sum, item) => {
+    const cost = parseCost(item.unitCost);
+    const quantity = Number(item.quantity);
+    return sum + (cost !== null && Number.isSafeInteger(quantity) && quantity > 0 ? quantity * cost : 0);
+  }, 0);
+
+  function updateDraft(index: number, key: keyof DraftItem, value: string) {
+    setDraftItems((current) => current.map((item, i) => i === index ? { ...item, [key]: value } : item));
+  }
+
+  async function submitPurchaseBatch(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    clearMessage();
+    const seen = new Set<string>();
+    const items: { variantId: string; quantity: number; unitCost: number }[] = [];
+    for (const draft of draftItems) {
+      if (!activeVariants.some((variant) => variant.id === draft.variantId)) {
+        setError('Escolha um produto e tamanho ativo em todos os itens.'); return;
+      }
+      if (seen.has(draft.variantId)) {
+        setError('Produto e tamanho repetidos. Agrupe as quantidades em uma linha.'); return;
+      }
+      seen.add(draft.variantId);
+      const count = Number(draft.quantity);
+      const cost = parseCost(draft.unitCost);
+      if (!Number.isSafeInteger(count) || count < 1 || count > 1000000 || cost === null) {
+        setError('Verifique as quantidades e os custos unitários (até 2 casas decimais).'); return;
+      }
+      items.push({ variantId: draft.variantId, quantity: count, unitCost: cost });
+    }
+    if (items.length === 0 || items.length > 30 || batchNotes.length > 1000) {
+      setError('Informe de 1 a 30 itens e uma observação de até 1.000 caracteres.'); return;
+    }
+    const total = items.reduce((sum, item) => sum + item.quantity * item.unitCost, 0);
+    const accepted = await askConfirmation({
+      title: 'Registrar compra múltipla',
+      message: 'Todos os itens serão enviados na mesma solicitação, pendentes de aprovação.',
+      confirmLabel: 'Registrar compra múltipla',
+      details: [
+        { label: 'Itens distintos', value: units.format(items.length) },
+        { label: 'Unidades', value: units.format(items.reduce((sum, item) => sum + item.quantity, 0)) },
+        { label: 'Valor total', value: money.format(total) },
+      ],
+      note: 'A criação não altera o estoque. O ADMIN aprovará ou rejeitará todos os itens juntos.',
+    });
+    if (!accepted) return;
+    setSaving(true);
+    try {
+      await catalogFetch('purchase-batches', jsonBody({ items, ...(batchNotes.trim() ? { notes: batchNotes.trim() } : {}) }));
+      await refresh();
+      setDraftItems([emptyDraft()]);
+      setBatchNotes('');
+      setSuccess('Compra múltipla registrada como PENDENTE. Nenhuma quantidade foi adicionada ao estoque.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Não foi possível registrar a compra múltipla.');
+    } finally { setSaving(false); }
+  }
+
+  async function decidePurchaseBatch(batch: PurchaseBatch, action: 'approve' | 'reject') {
+    if (!isAdmin || saving || batch.status !== 'PENDING') return;
+    const accepted = await askConfirmation({
+      title: action === 'approve' ? 'Aprovar compra múltipla' : 'Rejeitar compra múltipla',
+      message: action === 'approve'
+        ? 'Todos os itens serão incorporados ao estoque em uma única operação.'
+        : 'Todos os itens serão rejeitados, sem alterar o estoque.',
+      confirmLabel: action === 'approve' ? 'Aprovar lote inteiro' : 'Rejeitar lote inteiro',
+      tone: action === 'reject' ? 'danger' : 'default',
+      details: [
+        { label: 'Itens distintos', value: units.format(batch.movements.length) },
+        { label: 'Unidades', value: units.format(batch.movements.reduce((sum, item) => sum + item.quantity, 0)) },
+        { label: 'Valor total', value: money.format(purchaseBatchTotal(batch)) },
+      ],
+      note: action === 'approve' ? 'Estoque e custo médio serão atualizados em conjunto.' : 'A rejeição é definitiva.',
+    });
+    if (!accepted) return;
+    clearMessage(); setSaving(true);
+    try {
+      await catalogFetch(`purchase-batches/${batch.id}/${action}`, { method: 'PATCH' });
+      await refresh(); onChanged();
+      setSuccess(action === 'approve' ? 'Compra múltipla aprovada por completo.' : 'Compra múltipla rejeitada por completo.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Falha ao processar a compra múltipla.');
+    } finally { setSaving(false); }
+  }
 
   function clearMessage() { setError(''); setSuccess(''); }
 
@@ -233,6 +354,52 @@ export default function StockView({ isAdmin, onChanged }: Props) {
         <p className="catalog-note">Os totais acima refletem os filtros desta tela, inclusive a condição do estoque. O custo médio ponderado é calculado pelo NestJS após aprovação de compras. Estoque de produto/tamanho inativo é mostrado somente quando solicitado.</p>
       </section>
 
+      <section className="panel catalog-form-panel">
+        <div className="catalog-panel-header"><div><h2>Solicitar compra múltipla</h2><p>Inclua até 30 produtos e tamanhos na mesma solicitação. A entrada no estoque depende da aprovação do ADMIN.</p></div><span className="catalog-status catalog-pending">Aprovação necessária</span></div>
+        <form className="catalog-form" onSubmit={(event) => void submitPurchaseBatch(event)}>
+          {draftItems.map((item, index) => (
+            <div className="catalog-pending-card" key={index}>
+              <label>Produto / numeração — item {index + 1}
+                <select required value={item.variantId} onChange={(event) => updateDraft(index, 'variantId', event.target.value)}>
+                  <option value="">Selecione produto e tamanho</option>
+                  {activeVariants.map((variant) => <option key={variant.id} value={variant.id}>{variant.product.code} · {variant.product.name} · {variant.size.name}</option>)}
+                </select>
+              </label>
+              <div className="catalog-inline-fields">
+                <label>Quantidade<input required type="number" min="1" max="1000000" step="1" value={item.quantity} onChange={(event) => updateDraft(index, 'quantity', event.target.value)} /></label>
+                <label>Custo unitário (R$)<input required inputMode="decimal" placeholder="Ex.: 40,60" value={item.unitCost} onChange={(event) => updateDraft(index, 'unitCost', event.target.value)} /></label>
+              </div>
+              <div className="catalog-form-actions">
+                <span>Subtotal: <strong>{money.format(Number(item.quantity) > 0 && parseCost(item.unitCost) !== null ? Number(item.quantity) * (parseCost(item.unitCost) ?? 0) : 0)}</strong></span>
+                <button type="button" className="small-outline-button" disabled={saving || draftItems.length === 1} onClick={() => setDraftItems((current) => current.filter((_, i) => i !== index))}>Remover item</button>
+              </div>
+            </div>
+          ))}
+          <div className="catalog-form-actions"><button type="button" className="small-outline-button" disabled={saving || draftItems.length >= 30} onClick={() => setDraftItems((current) => [...current, emptyDraft()])}>Adicionar outro item</button></div>
+          <label>Observação do lote (opcional)<textarea rows={3} maxLength={1000} value={batchNotes} onChange={(event) => setBatchNotes(event.target.value)} placeholder="Ex.: fornecedor, nota fiscal, pedido..." /></label>
+          <p className="catalog-note">Total da compra múltipla: <strong>{money.format(draftTotal)}</strong> · {draftItems.length} item(ns)</p>
+          <div className="catalog-form-actions"><button type="submit" className="filter-apply" disabled={saving || activeVariants.length === 0}>{saving ? 'Registrando...' : 'Registrar compra múltipla'}</button></div>
+        </form>
+      </section>
+
+      <section className="panel catalog-form-panel">
+        <div className="catalog-panel-header"><div><h2>Compras múltiplas aguardando aprovação</h2><p>{units.format(pendingBatches.length)} lote(s) pendente(s).</p></div></div>
+        <div className="catalog-pending-list">
+          {pendingBatches.slice(0, 20).map((batch) => (
+            <article className="catalog-pending-card" key={batch.id}>
+              <div>
+                <strong>Compra múltipla · {batch.movements.length} itens · {money.format(purchaseBatchTotal(batch))}</strong>
+                <small>{Number.isNaN(new Date(batch.createdAt).getTime()) ? 'Data indisponível' : dateTime.format(new Date(batch.createdAt))}</small>
+                {batch.movements.map((item) => <small key={item.id}>{item.product.code} · {item.product.name} · {item.size.name} — {units.format(item.quantity)} un. × {money.format(Number(item.unitCost))}</small>)}
+                {batch.notes && <small>Observação: {batch.notes}</small>}
+              </div>
+              {isAdmin ? <div className="catalog-pending-actions"><button type="button" disabled={saving} onClick={() => void decidePurchaseBatch(batch, 'approve')}>Aprovar lote</button><button type="button" disabled={saving} onClick={() => void decidePurchaseBatch(batch, 'reject')}>Rejeitar lote</button></div> : <span className="catalog-status catalog-pending">Pendente</span>}
+            </article>
+          ))}
+          {pendingBatches.length === 0 && <p className="catalog-muted">{loading ? 'Carregando solicitações...' : 'Nenhuma compra múltipla aguardando aprovação.'}</p>}
+        </div>
+      </section>
+
       <div className="catalog-forms-grid">
         <section className="panel catalog-form-panel">
           <div className="catalog-panel-header"><div><h2>Solicitar entrada de compra</h2><p>Uma variação por solicitação. A entrada só altera o estoque após aprovação do ADMIN.</p></div><span className="catalog-status catalog-pending">Aprovação necessária</span></div>
@@ -246,7 +413,7 @@ export default function StockView({ isAdmin, onChanged }: Props) {
         </section>
 
         <section className="panel catalog-form-panel">
-          <div className="catalog-panel-header"><div><h2>Compras aguardando aprovação</h2><p>{units.format(pendingPurchases.length)} solicitação(ões) pendente(s).</p></div></div>
+          <div className="catalog-panel-header"><div><h2>Compras individuais aguardando aprovação</h2><p>{units.format(pendingPurchases.length)} solicitação(ões) pendente(s).</p></div></div>
           <div className="catalog-pending-list">
             {pendingPurchases.slice(0, 20).map((entry) => <article className="catalog-pending-card" key={entry.id}>
               <div><strong>{entry.product.code} · {entry.product.name} · {entry.size.name}</strong><small>{entry.quantity} un. · {money.format(Number(entry.unitCost || 0))}/un. · {money.format(entry.quantity * Number(entry.unitCost || 0))}</small><small>{new Date(entry.createdAt).toString() === 'Invalid Date' ? 'Data indisponível' : dateTime.format(new Date(entry.createdAt))}</small></div>
@@ -259,11 +426,25 @@ export default function StockView({ isAdmin, onChanged }: Props) {
       </div>
 
       <section className="panel catalog-table-panel">
-        <div className="catalog-panel-header"><div><h2>Histórico recente de compras</h2><p>Compras pendentes, aprovadas e rejeitadas. Entradas de compra não são aplicadas duas vezes.</p></div></div>
+        <div className="catalog-panel-header"><div><h2>Histórico recente de compras individuais</h2><p>Compras pendentes, aprovadas e rejeitadas. Entradas de compra não são aplicadas duas vezes.</p></div></div>
         <div className="table-scroller"><table className="movement-table catalog-table"><thead><tr><th>Data</th><th>Produto</th><th>Tamanho</th><th>Quantidade</th><th>Custo unitário</th><th>Total</th><th>Status</th></tr></thead><tbody>
           {recentPurchases.map((movement) => <tr key={movement.id}><td>{Number.isNaN(new Date(movement.createdAt).getTime()) ? '—' : dateTime.format(new Date(movement.createdAt))}</td><td>{movement.product.code} · {movement.product.name}</td><td>{movement.size.name}</td><td>{movement.quantity}</td><td>{money.format(Number(movement.unitCost || 0))}</td><td>{money.format(movement.quantity * Number(movement.unitCost || 0))}</td><td><span className={`catalog-status ${movement.status === 'APPROVED' ? 'catalog-on' : movement.status === 'REJECTED' ? 'catalog-off' : 'catalog-pending'}`}>{movement.status === 'APPROVED' ? 'Aprovada' : movement.status === 'REJECTED' ? 'Rejeitada' : 'Pendente'}</span></td></tr>)}
           {recentPurchases.length === 0 && <tr><td colSpan={7} className="empty-table">Sem compras registradas.</td></tr>}
         </tbody></table></div>
+      </section>
+      <section className="panel catalog-table-panel">
+        <div className="catalog-panel-header"><div><h2>Histórico de compras múltiplas</h2><p>Solicitações por lote, com todos os itens e seu status.</p></div></div>
+        <div className="catalog-pending-list">
+          {purchaseBatches.slice(0, 25).map((batch) => <article className="catalog-pending-card" key={batch.id}>
+            <div>
+              <strong>{Number.isNaN(new Date(batch.createdAt).getTime()) ? '—' : dateTime.format(new Date(batch.createdAt))} · {money.format(purchaseBatchTotal(batch))}</strong>
+              <small>{batch.movements.length} item(ns) · {batch.movements.reduce((sum, item) => sum + item.quantity, 0)} unidade(s)</small>
+              {batch.movements.map((item) => <small key={item.id}>{item.product.code} · {item.product.name} · {item.size.name} — {item.quantity} × {money.format(Number(item.unitCost))}</small>)}
+            </div>
+            <span className={`catalog-status ${batch.status === 'APPROVED' ? 'catalog-on' : batch.status === 'REJECTED' ? 'catalog-off' : 'catalog-pending'}`}>{batch.status === 'APPROVED' ? 'Aprovada' : batch.status === 'REJECTED' ? 'Rejeitada' : 'Pendente'}</span>
+          </article>)}
+          {purchaseBatches.length === 0 && <p className="catalog-muted">Nenhuma compra múltipla registrada.</p>}
+        </div>
       </section>
       {confirmationDialog}
     </div>

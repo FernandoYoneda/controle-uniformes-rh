@@ -10,6 +10,7 @@ const routes: Record<string, string> = {
   sizes: 'uniform-sizes',
   variants: 'uniform-variants',
   movements: 'uniform-stock-movements',
+  'purchase-batches': 'uniform-stock-movements/purchase-batches',
 };
 const uuidPattern = /^[a-f\d]{8}-[a-f\d]{4}-[1-8][a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i;
 const headers = { 'Cache-Control': 'private, no-store, max-age=0', 'X-Content-Type-Options': 'nosniff' };
@@ -33,6 +34,39 @@ function mapStatus(status: number) {
   return [400, 401, 403, 404, 409, 422, 429].includes(status) ? status : 502;
 }
 
+function summarizePurchaseBatch(raw: unknown) {
+  if (!raw || typeof raw !== 'object') return null;
+  const batch = raw as Record<string, unknown>;
+  const movements = Array.isArray(batch.movements) ? batch.movements : [];
+  return {
+    id: batch.id,
+    status: batch.status,
+    notes: batch.notes,
+    createdAt: batch.createdAt,
+    approvedAt: batch.approvedAt,
+    rejectedAt: batch.rejectedAt,
+    movements: movements.map((rawMovement: unknown) => {
+      if (!rawMovement || typeof rawMovement !== 'object') return null;
+      const movement = rawMovement as Record<string, unknown>;
+      const variant = movement.variant && typeof movement.variant === 'object'
+        ? movement.variant as Record<string, unknown> : {};
+      const product = variant.product && typeof variant.product === 'object'
+        ? variant.product as Record<string, unknown> : {};
+      const size = variant.size && typeof variant.size === 'object'
+        ? variant.size as Record<string, unknown> : {};
+      return {
+        id: movement.id,
+        variantId: movement.variantId,
+        quantity: movement.quantity,
+        unitCost: movement.unitCost,
+        status: movement.status,
+        product: { code: product.code, name: product.name },
+        size: { name: size.name },
+      };
+    }).filter(Boolean),
+  };
+}
+
 /** Proxy restrito: apenas os recursos e metodos usados nas telas operacionais. */
 export async function catalogRequest(
   request: NextRequest,
@@ -51,16 +85,18 @@ export async function catalogRequest(
       (resource === 'products' && action === 'activate') ||
       (resource === 'sizes' && action === 'activate') ||
       (resource === 'variants' && action === 'activate') ||
-      (resource === 'movements' && (action === 'approve' || action === 'reject'))
+      (resource === 'movements' && (action === 'approve' || action === 'reject')) ||
+      (resource === 'purchase-batches' && (action === 'approve' || action === 'reject'))
     )) return error('Operação não permitida.', 405);
   } else if (id) {
     if (!(
+      (method === 'GET' && resource === 'purchase-batches') ||
       (method === 'PATCH' && ['products', 'sizes', 'variants'].includes(resource)) ||
       (method === 'DELETE' && ['products', 'sizes', 'variants'].includes(resource))
     )) return error('Operação não permitida.', 405);
-  } else if (!(
-    method === 'GET' || (method === 'POST' && Object.hasOwn(routes, resource))
-  )) return error('Operação não permitida.', 405);
+  } else if (!(method === 'GET' || (method === 'POST' && Object.hasOwn(routes, resource)))) {
+    return error('Operação não permitida.', 405);
+  }
 
   if (method !== 'GET' && !isSameOrigin(request)) return error('Origem não autorizada.', 403);
   const token = await dashboardSessionToken();
@@ -110,8 +146,7 @@ export async function catalogRequest(
     }
     if (result === null || typeof result !== 'object') return error('Resposta inesperada do servidor.', 502);
 
-    // O cadastro de movimentacoes no backend inclui dados pessoais do colaborador;
-    // a tela de estoque so precisa do resumo operacional, sem expor esses campos.
+    // A tela de estoque nao precisa de dados pessoais de colaboradores ou usuarios.
     if (resource === 'movements' && method === 'GET' && Array.isArray(result)) {
       return NextResponse.json(result.map((entry: unknown) => {
         if (!entry || typeof entry !== 'object') return null;
@@ -126,11 +161,19 @@ export async function catalogRequest(
           id: movement.id, variantId: movement.variantId, type: movement.type,
           condition: movement.condition, quantity: movement.quantity,
           unitCost: movement.unitCost, status: movement.status,
+          purchaseBatchId: movement.purchaseBatchId,
           notes: movement.notes, createdAt: movement.createdAt,
           product: { code: product.code, name: product.name },
           size: { name: size.name },
         };
       }).filter(Boolean), { headers });
+    }
+    if (resource === 'purchase-batches') {
+      const safeResult = Array.isArray(result)
+        ? result.map(summarizePurchaseBatch).filter(Boolean)
+        : summarizePurchaseBatch(result);
+      if (!safeResult) return error('Resposta inesperada do servidor.', 502);
+      return NextResponse.json(safeResult, { headers });
     }
     return NextResponse.json(result, { headers });
   } catch {
