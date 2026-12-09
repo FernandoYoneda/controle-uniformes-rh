@@ -1,4 +1,4 @@
-﻿import 'reflect-metadata';
+import 'reflect-metadata';
 
 import {
   INestApplication,
@@ -17,6 +17,7 @@ import { RolesGuard } from '../src/auth/guards/roles.guard';
 import { UniformStockMovementsController } from '../src/uniform-stock-movements/uniform-stock-movements.controller';
 import { UniformStockMovementsService } from '../src/uniform-stock-movements/uniform-stock-movements.service';
 import { UniformBatchesService } from '../src/uniform-stock-movements/uniform-batches.service';
+import { UniformPurchaseBatchesService } from '../src/uniform-stock-movements/uniform-purchase-batches.service';
 import { UniformReceiptsService } from '../src/uniform-stock-movements/uniform-receipts.service';
 
 jest.mock('@nestjs/jwt', () => ({
@@ -106,6 +107,14 @@ describe('CASABELLA - Movimentacoes e atendimentos (e2e)', () => {
     list: jest.fn(async () => []),
   };
 
+  const purchaseBatchesMock = {
+    create: jest.fn(),
+    findAll: jest.fn(async () => []),
+    findOne: jest.fn(),
+    approve: jest.fn(),
+    reject: jest.fn(),
+  };
+
   const receiptsMock = {
     generateReceipt: jest.fn(),
     generateBatchReceipt: jest.fn(),
@@ -148,6 +157,10 @@ describe('CASABELLA - Movimentacoes e atendimentos (e2e)', () => {
           {
             provide: UniformReceiptsService,
             useValue: receiptsMock,
+          },
+          {
+            provide: UniformPurchaseBatchesService,
+            useValue: purchaseBatchesMock,
           },
           {
             provide: APP_GUARD,
