@@ -22,6 +22,73 @@ export class ReportsService {
     }
   }
 
+  // O banco armazena instantes em UTC. Filtros informados como datas civis
+  // devem considerar o dia inteiro no fuso de Sao Paulo, inclusive em datas
+  // historicas que tiveram horario de verao.
+  private saoPauloParts(date: Date): Record<string, number> {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Sao_Paulo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(date);
+
+    const result: Record<string, number> = {};
+    for (const part of parts) {
+      if (part.type !== 'literal') {
+        result[part.type] = Number(part.value);
+      }
+    }
+    return result;
+  }
+
+  // ExcelJS interpreta Date como relogio UTC, sem fuso associado. Criamos
+  // uma data equivalente ao relogio de Sao Paulo apenas para exibicao XLSX.
+  // A data original do PostgreSQL permanece intacta.
+  private toExcelSaoPaulo(date: Date | null | undefined): Date | null {
+    if (!date) return null;
+    const parts = this.saoPauloParts(date);
+    return new Date(
+      Date.UTC(
+        parts.year,
+        parts.month - 1,
+        parts.day,
+        parts.hour,
+        parts.minute,
+        parts.second,
+        date.getUTCMilliseconds(),
+      ),
+    );
+  }
+
+  private saoPauloDayStart(value: string): Date {
+    const midnightUtc = Date.parse(`${value}T00:00:00.000Z`);
+    let instant = midnightUtc;
+
+    // Resolve o deslocamento do fuso na propria data desejada (DST historico).
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const parts = this.saoPauloParts(new Date(instant));
+      const localAsUtc = Date.UTC(
+        parts.year,
+        parts.month - 1,
+        parts.day,
+        parts.hour,
+        parts.minute,
+        parts.second,
+        new Date(instant).getUTCMilliseconds(),
+      );
+      const offset = localAsUtc - instant;
+      const adjusted = midnightUtc - offset;
+      if (adjusted === instant) break;
+      instant = adjusted;
+    }
+    return new Date(instant);
+  }
+
   private parseDate(
     value: string | undefined,
     field: string,
@@ -37,18 +104,21 @@ export class ReportsService {
       );
     }
 
-    const date = new Date(
-      `${value}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}Z`,
-    );
-
+    const utcDate = new Date(`${value}T00:00:00.000Z`);
     if (
-      Number.isNaN(date.getTime()) ||
-      date.toISOString().slice(0, 10) !== value
+      Number.isNaN(utcDate.getTime()) ||
+      utcDate.toISOString().slice(0, 10) !== value
     ) {
       throw new BadRequestException(`${field} inválida.`);
     }
 
-    return date;
+    if (!endOfDay) return this.saoPauloDayStart(value);
+
+    // Fim do dia local: primeiro instante do proximo dia menos 1 ms.
+    const nextDay = new Date(utcDate.getTime() + 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
+    return new Date(this.saoPauloDayStart(nextDay).getTime() - 1);
   }
 
   private roundMoney(value: number): number {
@@ -308,7 +378,7 @@ export class ReportsService {
           : this.roundMoney(movement.quantity * unitCost);
 
       worksheet.addRow({
-        date: movement.createdAt,
+        date: this.toExcelSaoPaulo(movement.createdAt),
         registration: movement.employee?.registration ?? '',
         employee: movement.employee?.name ?? '',
         storeNumber: movement.storeNumberAtMovement ?? 'Nao registrado',
@@ -483,7 +553,7 @@ export class ReportsService {
       }
 
       worksheet.addRow({
-        date: movement.createdAt,
+        date: this.toExcelSaoPaulo(movement.createdAt),
         registration: movement.employee?.registration ?? '',
         employee: movement.employee?.name ?? '',
         storeNumber: movement.storeNumberAtMovement ?? 'Nao registrado',
@@ -650,7 +720,7 @@ export class ReportsService {
       }
 
       worksheet.addRow({
-        date: purchase.createdAt,
+        date: this.toExcelSaoPaulo(purchase.createdAt),
         code: purchase.variant.product.code,
         product: purchase.variant.product.name,
         size: purchase.variant.size.name,
@@ -665,8 +735,8 @@ export class ReportsService {
         // Zero significa nenhuma compra efetivada nesse registro;
         // null significa que o valor de uma compra aprovada e desconhecido.
         approvedValue: approved ? requestedValue : 0,
-        approvedAt: purchase.approvedAt ?? null,
-        rejectedAt: purchase.rejectedAt ?? null,
+        approvedAt: this.toExcelSaoPaulo(purchase.approvedAt),
+        rejectedAt: this.toExcelSaoPaulo(purchase.rejectedAt),
         notes: purchase.notes ?? '',
       });
     }
@@ -832,7 +902,7 @@ export class ReportsService {
       }
 
       worksheet.addRow({
-        date: movement.createdAt,
+        date: this.toExcelSaoPaulo(movement.createdAt),
         origin: direct ? 'Descarte direto' : 'Devolução descartada',
         registration: direct ? '' : (movement.employee?.registration ?? ''),
         employee: direct ? '' : (movement.employee?.name ?? ''),

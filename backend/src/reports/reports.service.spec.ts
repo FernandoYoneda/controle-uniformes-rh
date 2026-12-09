@@ -100,8 +100,8 @@ describe('ReportsService - arquivos Excel reais sem banco de dados', () => {
     const where = findMovements.mock.calls[0][0].where;
     expect(where.storeIdAtMovement).toBe(oldStoreId);
     expect(where.employee).toBeUndefined();
-    expect(where.createdAt.gte).toEqual(new Date('2026-11-01T00:00:00.000Z'));
-    expect(where.createdAt.lte).toEqual(new Date('2026-11-30T23:59:59.999Z'));
+    expect(where.createdAt.gte).toEqual(new Date('2026-11-01T03:00:00.000Z'));
+    expect(where.createdAt.lte).toEqual(new Date('2026-12-01T02:59:59.999Z'));
   });
 
   it('entregas antigas nao recebem a loja atual como historica', async () => {
@@ -189,6 +189,10 @@ describe('ReportsService - arquivos Excel reais sem banco de dados', () => {
     expect(sheet.getRow(4).getCell(9).value).toBe(0);
     expect(sheet.getRow(5).getCell(7).value).toBe(54);
     expect(sheet.getRow(5).getCell(9).value).toBe(18);
+    // As datas do Excel exibem o horario civil de Sao Paulo (UTC-3 em 2026).
+    expect(sheet.getRow(2).getCell(1).value).toEqual(new Date('2026-11-15T12:00:00.000Z'));
+    expect(sheet.getRow(2).getCell(10).value).toEqual(new Date('2026-11-15T12:00:00.000Z'));
+    expect(sheet.getRow(4).getCell(11).value).toEqual(new Date('2026-11-15T12:00:00.000Z'));
   });
 
   it('descartes somam descarte direto e devolucao descartada', async () => {
