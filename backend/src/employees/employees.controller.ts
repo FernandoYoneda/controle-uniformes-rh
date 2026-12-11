@@ -1,4 +1,4 @@
-﻿import {
+import {
   BadRequestException,
   Body,
   Controller,
@@ -9,12 +9,13 @@
   Patch,
   Post,
   Query,
+  Req,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { IsDateString } from 'class-validator';
-import type { Express } from 'express';
+import type { Express, Request } from 'express';
 
 import { UserRole } from '../../generated/prisma/enums';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -23,6 +24,13 @@ import { EmployeesService } from './employees.service';
 import { EmployeesImportService } from './employees-import.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
+
+type AuthenticatedRequest = Request & {
+  user: {
+    id: string;
+    role: UserRole;
+  };
+};
 
 class DismissEmployeeDto {
   @IsDateString()
@@ -125,6 +133,12 @@ export class EmployeesController {
     return this.employeesService.findUniformsByRegistration(registration);
   }
 
+  @Get(':id/transfers')
+  @Roles(UserRole.ADMIN, UserRole.RH)
+  findTransfers(@Param('id', ParseUUIDPipe) id: string) {
+    return this.employeesService.findTransfers(id);
+  }
+
   @Get(':id')
   @Roles(UserRole.ADMIN, UserRole.RH)
   findOne(@Param('id', ParseUUIDPipe) id: string) {
@@ -136,8 +150,9 @@ export class EmployeesController {
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateEmployeeDto,
+    @Req() request: AuthenticatedRequest,
   ) {
-    return this.employeesService.update(id, dto);
+    return this.employeesService.update(id, dto, request.user.id);
   }
 
   @Patch(':id/activate')

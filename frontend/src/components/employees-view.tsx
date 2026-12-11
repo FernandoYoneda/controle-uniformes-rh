@@ -3,6 +3,7 @@
 import { useConfirmation } from '@/components/confirmation-dialog';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import EmployeeTransferHistory from '@/components/employee-transfer-history';
 import { AppIcon } from '@/components/app-icon';
 import DirectoryImport from '@/components/directory-import';
 import {
@@ -27,6 +28,7 @@ export default function EmployeesView() {
   const [form, setForm] = useState<Form>({ ...blank });
   const [editing, setEditing] = useState<Employee | null>(null);
   const [dismissing, setDismissing] = useState<Employee | null>(null);
+  const [historyEmployee, setHistoryEmployee] = useState<Employee | null>(null);
   const [dismissalDate, setDismissalDate] = useState('');
 
   const refresh = useCallback(async () => {
@@ -206,6 +208,14 @@ export default function EmployeesView() {
                 <td><span className={`catalog-status ${employee.active ? 'catalog-on' : 'catalog-off'}`}>{employee.active ? 'Ativo' : 'Desligado'}</span></td>
                 <td><div className="catalog-row-actions">
                   <button type="button" disabled={saving} onClick={() => beginEdit(employee)}>Editar</button>
+                  <button
+                    type="button"
+                    aria-label={`Histórico de transferências de ${employee.name}`}
+                    aria-haspopup="dialog"
+                    onClick={() => setHistoryEmployee(employee)}
+                  >
+                    Histórico de transferências
+                  </button>
                   {employee.active
                     ? <button type="button" disabled={saving} onClick={() => { clearMessages(); resetForm(); setDismissing(employee); setDismissalDate(''); }}>Desligar</button>
                     : <button type="button" disabled={saving} onClick={() => void activate(employee)}>Reativar</button>}
@@ -215,7 +225,7 @@ export default function EmployeesView() {
             </tbody>
           </table>
         </div>
-        <p className="catalog-note">Uma transferência atualiza a loja atual. As lojas históricas de entregas/devoluções são preservadas, mas o backend ainda não mantém um log independente de transferências. Desligamentos não apagam pendências de devolução.</p>
+        <p className="catalog-note">Uma transferência atualiza a loja atual. O histórico de transferências está disponível nas ações de cada colaborador. As lojas registradas nas entregas e devoluções são preservadas. Desligamentos não apagam pendências de devolução.</p>
       </section>
       {dismissing && <section className="panel catalog-form-panel directory-dismiss-panel">
         <div className="catalog-panel-header"><div><h2>Confirmar desligamento</h2><p>{dismissing.name} · Matrícula {dismissing.registration}</p></div></div>
@@ -247,6 +257,14 @@ export default function EmployeesView() {
         </section>
         <DirectoryImport resource="employees" canImport onImported={refresh}/>
       </div>
+      {historyEmployee && (
+        <EmployeeTransferHistory
+          key={historyEmployee.id}
+          employeeId={historyEmployee.id}
+          employeeName={historyEmployee.name}
+          onClose={() => setHistoryEmployee(null)}
+        />
+      )}
       {confirmationDialog}
     </div>
   );

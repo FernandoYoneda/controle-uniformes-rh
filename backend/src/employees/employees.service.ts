@@ -8,6 +8,7 @@ import {
   UniformMovementStatus,
   UniformMovementType,
 } from '../../generated/prisma/enums';
+import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
@@ -205,7 +206,7 @@ export class EmployeesService {
     return employee;
   }
 
-  async update(id: string, dto: UpdateEmployeeDto) {
+  async update(id: string, dto: UpdateEmployeeDto, performedById?: string) {
     const employee = await this.findOne(id);
 
     const data: {
@@ -272,10 +273,98 @@ export class EmployeesService {
       );
     }
 
-    return this.prisma.employee.update({
-      where: { id },
-      data,
-      include: { store: true },
+    // Edicoes sem transferencia mantem o mesmo comportamento anterior.
+    if (data.storeId === undefined || data.storeId === employee.storeId) {
+      return this.prisma.employee.update({
+        where: { id },
+        data,
+        include: { store: true },
+      });
+    }
+
+    if (!performedById) {
+      throw new BadRequestException(
+        'Nao foi possivel identificar o usuario responsavel pela transferencia.',
+      );
+    }
+
+    // A loja atual e o registro do historico sao gravados juntos.
+    // A releitura dentro da transacao impede registrar uma origem desatualizada.
+    return this.prisma.$transaction(
+      async (tx) => {
+        const current = await tx.employee.findUnique({
+          where: { id },
+          include: { store: true },
+        });
+
+        if (!current) {
+          throw new NotFoundException('Funcionario nao encontrado.');
+        }
+
+        if (!current.active) {
+          throw new BadRequestException(
+            'Nao e permitido transferir funcionario inativo.',
+          );
+        }
+
+        const destination = await tx.store.findUnique({
+          where: { id: data.storeId! },
+        });
+
+        if (!destination) {
+          throw new NotFoundException('Loja de destino nao encontrada.');
+        }
+
+        if (!destination.active) {
+          throw new BadRequestException(
+            'Nao e permitido transferir para uma loja inativa.',
+          );
+        }
+
+        const responsible = await tx.user.findUnique({
+          where: { id: performedById },
+        });
+
+        if (!responsible || !responsible.active) {
+          throw new BadRequestException(
+            'Usuario responsavel pela transferencia invalido ou inativo.',
+          );
+        }
+
+        const updated = await tx.employee.update({
+          where: { id },
+          data,
+          include: { store: true },
+        });
+
+        if (current.storeId !== destination.id) {
+          await tx.employeeTransfer.create({
+            data: {
+              employeeId: id,
+              fromStoreId: current.storeId,
+              fromStoreNumber: current.store.number,
+              fromStoreName: current.store.name,
+              toStoreId: destination.id,
+              toStoreNumber: destination.number,
+              toStoreName: destination.name,
+              performedById: responsible.id,
+              performedByName: responsible.name,
+            },
+          });
+        }
+
+        return updated;
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+  }
+
+  async findTransfers(id: string) {
+    await this.findOne(id);
+
+    return this.prisma.employeeTransfer.findMany({
+      where: { employeeId: id },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
   }
 

@@ -67,7 +67,10 @@ export async function directoryRequest(request: NextRequest, resource: string, m
   if (id && !validUuid.test(id)) return reply('Identificador inválido.', 400);
 
   const supported = action
-    ? method === 'PATCH' && !!id && action === 'activate'
+    ? !!id && (
+      (method === 'PATCH' && action === 'activate') ||
+      (method === 'GET' && resource === 'employees' && action === 'transfers')
+    )
     : id
       ? method === 'PATCH' || method === 'DELETE'
       : method === 'GET' || method === 'POST';
