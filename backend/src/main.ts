@@ -1,3 +1,4 @@
+
 import 'dotenv/config';
 
 import { ValidationPipe } from '@nestjs/common';
@@ -15,7 +16,7 @@ async function bootstrap() {
     }),
   );
 
-  await app.listen(process.env.PORT ?? 3000);
+  await app.listen(process.env.PORT ?? 3000, '127.0.0.1');
 }
 
 bootstrap();
