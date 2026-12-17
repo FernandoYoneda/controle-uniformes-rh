@@ -43,3 +43,5 @@ backups/
 !.vscode/extensions.json
 !.vscode/settings.json
 .idea/
+# Backups com data e hora
+*.bak-*
